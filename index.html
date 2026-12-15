@@ -313,6 +313,7 @@ footer{padding:26px max(5vw,16px);font-size:14px;color:var(--muted);border-top:1
     <h1>How it teaches itself</h1>
     <div class="prose">
       <p>Each team gets two numbers, an attack rating and a defence rating, and the model starts knowing nothing. It works through every match since July 2022 in date order: it estimates how many goals each side should score, guesses the result, then checks what really happened.</p>
+      <p>The site shows the Premier League, La Liga, Bundesliga, Serie A, Ligue 1, Europa League and Conference League. Matches from the Champions League and six smaller leagues are still studied but never shown or scored: they teach the model how strong European clubs are before they meet your teams, and a test showed it predicts your leagues worse without them.</p>
       <p>The gap between the goals it expected and the goals it should have expected is its error. It nudges every rating and weight a little to shrink that error next time. After thousands of matches, the ratings settle on how good each team really is.</p>
     </div>
     <div class="loop">
@@ -322,7 +323,7 @@ footer{padding:26px max(5vw,16px);font-size:14px;color:var(--muted);border-top:1
       <div><b>Learn</b><p>Its target is a blend of the real goals, the xG (quality of chances), and the goals the bookmakers expected. One lucky deflection teaches it less than a match's true balance. Mistakes get a 1.25× bigger correction.</p></div>
       <div><b>Retry</b><p>After a wrong guess it predicts the same match again with its updated ratings. A fixed answer earns +0.5 and shows the correction worked. Retries never count toward its accuracy.</p></div>
       <div><b>Retrain weekly</b><p>Every week it wipes its memory and relearns from all matches so far, three passes over the data. Then it predicts the coming matches before kickoff and learns from each one afterwards.</p></div>
-      <div><b>Second opinion</b><p>Seven neural networks, each trained 3 times, retrain on every match at each update and give their averaged pick for every fixture. In a year-long test they tied with the model, so they're shown alongside it and scored live, and only take over if they pull clearly ahead.</p></div>
+      <div><b>Second opinion</b><p>Seven neural networks, each trained 3 times, retrain on every match at each update and give their averaged pick for every fixture. In a year-long test they tied with the model, so they're shown alongside it and scored live, and only take over if they pull clearly ahead. Two reward-trained networks (+3 exact, +1 right result, −1 wrong) were also tested; they scored fewer points and became overconfident, so they aren't used.</p></div>
       <div><b>Scout the news</b><p>Every morning an AI scout searches the web for team news on the next 48 hours of matches: new injuries, suspensions, key players returning, manager changes. Each finding nudges expected goals by a small, capped amount and shows its source. The Progress tab tracks whether the nudges help.</p></div>
     </div>
   </div></div>
@@ -361,7 +362,7 @@ const keyDate = k => { const [y, m, d] = k.split('-').map(Number); return new Da
 const longDay = k => keyDate(k).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 const hhmm = t => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 const TODAY = dk(Date.now());
-let D, MS = [], MSV = [], FX = [], PEND = [], BY_TEAM = [];
+let D, MS = [], MSV = [], FX = [], PEND = [], BY_TEAM = [], SHOWN = new Set();
 const done = {};
 const team = i => D.teams[i];
 const comp = c => D.comps[c] || c;
@@ -392,7 +393,10 @@ function prep() {
   PEND = (D.pending || []).map(f => ({ t: f[0] * 6e4, c: f[1], h: f[2], a: f[3], p: [f[4], f[5], f[6]], s: [f[7], f[8]] }));
   BY_TEAM = D.teams.map(() => []); for (const m of MS) { BY_TEAM[m.h].push(m); BY_TEAM[m.a].push(m); }
   // the model learns from every season; Results and Progress show the last 12 months
-  MSV = MS.filter(m => m.t >= D.built - 365 * 864e5);
+  // shown competitions: top 5 leagues, Europa League, Conference League (others are used for learning only)
+  SHOWN = new Set(D.show || ORDER);
+  MSV = MS.filter(m => SHOWN.has(m.c) && m.t >= D.built - 365 * 864e5);
+  PEND = PEND.filter(f => SHOWN.has(f.c));
   const b = new Date(D.built);
   $('#upd').textContent = 'Updated ' + b.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + hhmm(D.built) + ' · ' + MS.length.toLocaleString() + ' matches learned';
 }
@@ -427,7 +431,7 @@ function todayItems(k) {
   const now = Date.now(), out = [];
   for (const f of FX) if (dk(f.t) === k) out.push(Object.assign({ kind: f.t > now ? 'fx' : 'wait' }, f));
   for (const f of PEND) if (dk(f.t) === k) out.push(Object.assign({ kind: 'wait' }, f));
-  if (k === TODAY) for (const m of MS) if (m.day === k) out.push(Object.assign({ kind: 'done' }, m));
+  if (k === TODAY) for (const m of MS) if (m.day === k && SHOWN.has(m.c)) out.push(Object.assign({ kind: 'done' }, m));
   return out.sort((x, y) => x.t - y.t);
 }
 function renderToday() {
@@ -715,10 +719,10 @@ function signed(rows, fmt) {
 function renderHow() {
   const L = D.learned;
   $('#hW').innerHTML = signed(L.feats.map((n, k) => [n, L.w[k]]), v => (v > 0 ? '+' : '') + v.toFixed(2));
-  $('#hLg').innerHTML = signed(Object.entries(L.lg).filter(([k]) => D.comps[k] || k === 'OTH').sort((a, b) => b[1] - a[1]).map(([k, v]) => [k === 'OTH' ? 'Other leagues' : comp(k), v]), v => (v > 0 ? '+' : '') + v.toFixed(2));
-  const top = L.top, mx = top[0][1];
+  $('#hLg').innerHTML = signed(Object.entries(L.lg).filter(([k]) => SHOWN.has(k)).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k === 'OTH' ? 'Other leagues' : comp(k), v]), v => (v > 0 ? '+' : '') + v.toFixed(2));
+  const top = L.top.filter(([t]) => SHOWN.has(D.teamLeague[t])).slice(0, 15), mx = top[0][1];
   $('#hTop').innerHTML = top.map(([t, v]) => '<div class="bar"><span class="lab">' + esc(team(t)) + '</span><span class="tr"><i class="b" style="width:' + (v / mx * 100).toFixed(1) + '%"></i></span><b>' + v.toFixed(2) + '</b></div>').join('');
-  const hm = ORDER.filter(c => L.home[c] != null).map(c => [comp(c), Math.exp(L.home[c]) - 1]);
+  const hm = ORDER.filter(c => L.home[c] != null && SHOWN.has(c)).map(c => [comp(c), Math.exp(L.home[c]) - 1]);
   const hx = Math.max(...hm.map(r => r[1]), 0.01);
   $('#hHome').innerHTML = hm.map(([l, v]) => '<div class="bar"><span class="lab">' + esc(l) + '</span><span class="tr"><i class="b" style="width:' + (Math.max(v, 0) / hx * 100).toFixed(1) + '%"></i></span><b>+' + pct(Math.max(v, 0)) + '</b></div>').join('');
   $('#varList').innerHTML = VARS.map(([g, items]) => '<div class="vg"><h3>' + esc(g) + '</h3><ul>' + items.map(([n, s]) => '<li class="' + s + '"><span>' + esc(n) + '</span></li>').join('') + '</ul></div>').join('');
