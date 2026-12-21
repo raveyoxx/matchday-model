@@ -515,19 +515,28 @@ function resultCard(m) {
 }
 function renderResults() {
   const days = {}; for (const m of MSV) (days[m.day] ||= []).push(m);
-  const keys = Object.keys(days).sort().reverse();
+  // matches that have been played but whose scores the data sources haven't posted yet
+  const pend = {}; for (const f of PEND) (pend[dk(f.t)] ||= []).push(f);
+  const keys = [...new Set([...Object.keys(days), ...Object.keys(pend)])].sort().reverse();
   if (!rs.day) rs.day = keys[0];
-  strip($('#rsDays'), keys, rs.day, k => days[k].filter(m => m.hit).length + '/' + days[k].length, k => { rs.day = k; rs.comp = 'All'; renderResults(); });
-  const all = days[rs.day] || [], hits = all.filter(m => m.hit).length, ex = all.filter(m => m.exact).length, pts = all.reduce((a, m) => a + m.pts, 0);
+  strip($('#rsDays'), keys, rs.day, k => { const d = days[k] || [], p = (pend[k] || []).length; return d.length ? d.filter(m => m.hit).length + '/' + d.length + (p ? ' +' + p : '') : p + ' waiting'; }, k => { rs.day = k; rs.comp = 'All'; renderResults(); });
+  const all = days[rs.day] || [], waiting = (pend[rs.day] || []).sort((a, b) => a.t - b.t), hits = all.filter(m => m.hit).length, ex = all.filter(m => m.exact).length, pts = all.reduce((a, m) => a + m.pts, 0);
   const mk = all.filter(m => m.mk), mkH = mk.filter(m => m.mkHit).length;
-  $('#rsTitle').textContent = longDay(rs.day) + ': ' + hits + ' of ' + all.length + ' results right';
-  $('#rsSub').textContent = ex ? ex + ' exact score' + (ex > 1 ? 's' : '') + ' nailed.' : 'No exact scores this day.';
-  $('#rsTally').innerHTML = [[hits + '/' + all.length, 'results right'], [ex, 'exact scores'], [(pts > 0 ? '+' : '') + pts, 'points'], [mk.length ? mkH + '/' + mk.length : '–', 'bookmakers\' favourite right']].map(([v, l]) => '<div><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('');
-  const locked = all.filter(m => m.src === 1).length;
-  $('#rsSrc').textContent = locked === all.length ? 'Predictions locked before kickoff.' : locked ? locked + ' locked before kickoff, the rest replayed.' : 'Replayed: each guess used only matches played before kickoff.';
-  chips($('#rsChips'), new Set(all.map(m => m.c)), rs.comp, c => { rs.comp = c; renderResults(); });
-  const list = all.filter(m => rs.comp === 'All' || m.c === rs.comp);
-  $('#rsList').innerHTML = '<div class="grid">' + list.map(resultCard).join('') + '</div>';
+  if (!all.length) {
+    $('#rsTitle').textContent = longDay(rs.day) + ': ' + waiting.length + ' matches played, scores not in yet';
+    $('#rsSub').textContent = 'The data sources haven\'t posted these scores yet, usually within a day. The predictions below were locked before kickoff, and the results appear at the next update (00:30 and 08:30).';
+    $('#rsTally').innerHTML = '<div><b>' + waiting.length + '</b><span>matches played</span></div><div><b>–</b><span>results right</span></div>';
+    $('#rsSrc').textContent = 'Predictions locked before kickoff.';
+  } else {
+    $('#rsTitle').textContent = longDay(rs.day) + ': ' + hits + ' of ' + all.length + ' results right' + (waiting.length ? ' · ' + waiting.length + ' more waiting' : '');
+    $('#rsSub').textContent = ex ? ex + ' exact score' + (ex > 1 ? 's' : '') + ' nailed.' : 'No exact scores this day.';
+    $('#rsTally').innerHTML = [[hits + '/' + all.length, 'results right'], [ex, 'exact scores'], [(pts > 0 ? '+' : '') + pts, 'points'], [mk.length ? mkH + '/' + mk.length : '–', 'bookmakers\' favourite right']].map(([v, l]) => '<div><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>').join('');
+    const locked = all.filter(m => m.src === 1).length;
+    $('#rsSrc').textContent = locked === all.length ? 'Predictions locked before kickoff.' : locked ? locked + ' locked before kickoff, the rest replayed.' : 'Replayed: each guess used only matches played before kickoff.';
+  }
+  chips($('#rsChips'), new Set([...all, ...waiting].map(m => m.c)), rs.comp, c => { rs.comp = c; renderResults(); });
+  const list = all.filter(m => rs.comp === 'All' || m.c === rs.comp), wlist = waiting.filter(m => rs.comp === 'All' || m.c === rs.comp);
+  $('#rsList').innerHTML = '<div class="grid">' + list.map(resultCard).join('') + wlist.map(f => todayCard(Object.assign({ kind: 'wait' }, f))).join('') + '</div>';
   enter('#rsList .mc');
 }
 
